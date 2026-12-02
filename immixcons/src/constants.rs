@@ -30,6 +30,7 @@ pub const ALLOC_ALIGN_MASK: usize = !(ALLOC_ALIGN_BYTES - 1);
 const MAX_POSSIBLE_SLOTS: usize = BLOCK_SIZE / ALLOC_ALIGN_BYTES;
 // Object map size in bytes (round up to nearest byte)
 pub const OBJECT_MAP_SIZE: usize = (MAX_POSSIBLE_SLOTS + 7) / 8;
+pub const OBJECT_MAP_BYTES_PER_LINE: usize = LINE_SIZE / (8 * ALLOC_ALIGN_BYTES);
 
 // Total metadata size: line marks + object map
 const METADATA_SIZE: usize = LINE_COUNT + OBJECT_MAP_SIZE;

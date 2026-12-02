@@ -1,4 +1,4 @@
-use std::cell::UnsafeCell;
+use std::cell::{Cell, UnsafeCell};
 use std::collections::HashMap;
 use std::marker::PhantomData;
 use std::mem::size_of;
@@ -139,7 +139,7 @@ impl BlockList {
     /// - holes histogram
     /// - block, line, object mark bits
     fn reset_block_gc_state(&mut self) {
-        // Reset the histogram
+        // 1. Reset the histogram
         self.histogram.clear();
 
         // Empty blocks: clear object map.
@@ -152,13 +152,15 @@ impl BlockList {
             });
         }
 
-        // TODO
-        // Occupied blocks only:
+        // All blocks:
+        // - clear object map for unoccupied lines
+        // - clear line mark bits
         // - clear block mark bit
-        // - for unmarked lines, clear object map bits
-        // - for marked lines:
-        //   - clear line mark
-        //   - for objects in line, clear object mark bit
+        for block in self.all_blocks.values() {
+            let handle = BlockHandle::new(block);
+            let mut meta = handle.get_meta();
+            meta.reset_unoccupied();
+        }
     }
 
     /// Allocate a space for a medium object into an overflow block
@@ -303,6 +305,7 @@ impl BlockList {
 pub struct ImmixConsHeap<H> {
     blocks: UnsafeCell<BlockList>,
     stack: SystemStackInfo,
+    mark_color: Cell<Mark>,
     _header_type: PhantomData<*const H>,
 }
 // ANCHOR_END: DefStickyImmixHeap
@@ -312,13 +315,12 @@ impl<H: AllocHeader> ImmixConsHeap<H> {
         ImmixConsHeap {
             blocks: UnsafeCell::new(BlockList::new()),
             stack: SystemStackInfo::new(),
+            mark_color: Cell::new(Mark::White),
             _header_type: PhantomData,
         }
     }
 
     /// Find a space for a small, medium or large object
-    // TODO this just allocates a new block, but should look at
-    // recycled blocks first
     fn alloc_space(
         &self,
         alloc_size: usize,
@@ -336,15 +338,15 @@ impl<H: AllocHeader> ImmixConsHeap<H> {
     ///
     /// Returns true if the object was already marked; otherwise false if it
     /// was never seen in the current mark iteration.
-    unsafe fn mark(blocks: &BlockList, ptr: usize) -> bool {
+    unsafe fn mark(blocks: &BlockList, ptr: usize, color: Mark) -> bool {
         // 1. mark the object
         let header_ptr = Self::get_header(RawPtr::new(ptr as *mut ()));
         unsafe {
             let header = header_ptr.as_ref();
-            if header.mark_is(Mark::Marked) {
+            if header.mark_is(color) {
                 return true;
             }
-            header.mark(Mark::Marked);
+            header.mark(color);
 
             blocks.mark(ptr);
         }
@@ -454,32 +456,39 @@ impl<H: AllocHeader> AllocRaw for ImmixConsHeap<H> {
     fn gc<V: TraceVisitor>(&self, tracer: &mut V) -> Result<(), AllocError> {
         let blocks = unsafe { &mut *self.blocks.get() };
 
-        // 1. reset line and block mark bits
-        blocks.reset_block_gc_state();
+        let mark_color = self.mark_color.get();
 
-        // 2. stack scan for things that could be pointers into the heap
+        // 1. stack scan for things that could be pointers into the heap
         let mut stack_scan = Vec::new();
         self.stack.scan(&mut stack_scan, |ptr| {
             blocks.is_conservatively_a_ptr(ptr & Self::Header::TAG_MASK)
         });
 
-        // 3. trace
-        // 3.1 trace the stack scan
+        // 2. trace
+        // 2.1 trace the stack scan
         for ptr in stack_scan.iter() {
-            if !unsafe { Self::mark(blocks, *ptr) } {
+            if !unsafe { Self::mark(blocks, *ptr, mark_color) } {
                 tracer.visit(RawPtr::new(*ptr as *const ()));
             }
         }
 
-        // 3.2 trace the heap
+        // 2.2 trace the heap
         while let Some(object) = tracer.pop() {
-            if !unsafe { Self::mark(blocks, object.addr()) } {
+            if !unsafe { Self::mark(blocks, object.addr(), mark_color) } {
                 tracer.visit(object);
             }
         }
 
-        // 4. recycle, drop, allocate blocks
+        // 3. recycle, drop, allocate blocks
         blocks.manage_blocks()?;
+
+        // 4. reset line and block mark bits; flip color
+        blocks.reset_block_gc_state();
+        if mark_color == Mark::White {
+            self.mark_color.set(Mark::Black);
+        } else {
+            self.mark_color.set(Mark::Black);
+        }
 
         Ok(())
     }
@@ -791,7 +800,7 @@ mod tests {
         // now they should be marked
         for ptr in obs {
             let header: RawPtr<TestHeader> = ImmixConsHeap::get_header(ptr.as_untyped());
-            assert!(unsafe { header.as_ref().mark_is(Mark::Marked) });
+            assert!(unsafe { header.as_ref().mark_is(Mark::White) });
         }
     }
 
@@ -813,7 +822,7 @@ mod tests {
             let mut count = 99;
             while let Some(next) = head.as_ref().next {
                 let header: RawPtr<TestHeader> = ImmixConsHeap::get_header(head.as_untyped());
-                assert!(header.as_ref().mark_is(Mark::Marked));
+                assert!(header.as_ref().mark_is(Mark::White));
                 assert!(head.as_ref().value == count);
                 head = next;
                 count -= 1;

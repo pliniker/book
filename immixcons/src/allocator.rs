@@ -76,8 +76,8 @@ pub type ArraySize = u32;
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub enum Mark {
     Allocated,
-    Unmarked,
-    Marked,
+    White,
+    Black,
 }
 
 /// A managed-type type-identifier type should implement this!

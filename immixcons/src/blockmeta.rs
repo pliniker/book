@@ -75,6 +75,29 @@ impl BlockMeta {
         }
     }
 
+    /// Reset all mark flags for unoccupied lines
+    /// - clear block mark bit
+    /// - for unmarked lines, clear object map bits
+    /// - for marked lines:
+    ///   - clear line mark
+    pub fn reset_unoccupied(&mut self) {
+        unsafe {
+            for i in 0..constants::LINE_COUNT {
+                let line = self.lines.add(i).as_mut();
+                if *line == 0 {
+                    // clear the object map bits
+                    let object_map_index = i * constants::OBJECT_MAP_BYTES_PER_LINE;
+                    for o in 0..constants::OBJECT_MAP_BYTES_PER_LINE {
+                        *self.object_map.add(object_map_index + o).as_mut() = 0;
+                    }
+                } else {
+                    // clear the line bit
+                    *line = 0;
+                }
+            }
+        }
+    }
+
     /// Mark an object allocation at the given byte offset within the block.
     /// The offset should be aligned to ALLOC_ALIGN_BYTES.
     pub fn mark_object(&mut self, offset: usize) {
@@ -140,11 +163,6 @@ impl BlockMeta {
 
         None
     }
-
-    // Return an iterator over all the line mark flags
-    //pub fn line_iter(&self) -> impl Iterator<Item = &'_ bool> {
-    //    self.line_mark.iter()
-    //}
 
     // ANCHOR: DefFindNextHole
     /// When it comes to finding allocatable holes, we bump-allocate downward.

@@ -1,35 +1,5 @@
 # Notes
 
-## Self talk
-
-ImmixConsHeap<H: Header>
-- BlockList
-  - head: BumpBlock
-    - BlockMeta
-      - block ptr
-      - object map ptr
-      - line mark ptr
-    - block ptr
-    - cursor ptr
-    - limit ptr
-  - overflow: BumpBlock
-    - block ptr
-    - cursor ptr
-    - limit ptr
-  - empty_blocks: list of usize (keys into blocks)
-  - blocks: Map<usize, Block>
-  - histogram
-
-- BlockList owns the Blocks.
-- No Block can escape the scope of BlockList
-- BlockMeta and BumpBlock "borrow" from BlockList
-  - or, have raw pointers into A Block
-- No Block should be deallocated that is borrowed
-
-Block
-BlockHandle
-
-
 ## TODOs
 
 ImmixCons:
@@ -45,7 +15,7 @@ ImmixCons:
   - [X] array trace
   - [X] dict trace
 - [X] marking objects, lines, object maps, blocks
-- [ ] recycle blocks
+- [X] recycle blocks
   - this means analyzing line occupancy and, based on a threshold, putting
   - blocks back into a "free" list
 - [ ] pinning rooted objects

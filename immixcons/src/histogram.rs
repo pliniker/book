@@ -23,7 +23,7 @@ impl Histogram {
     pub fn pop_next_recycleable(&mut self) -> Option<usize> {
         let mut entry = self.gram.last_entry()?;
 
-        if *entry.key() > constants::BLOCKS_RECYCLE_MIN_HOLES {
+        if *entry.key() >= constants::BLOCKS_RECYCLE_MIN_HOLES {
             let block_list = entry.get_mut();
             let block_id = block_list.pop();
 
